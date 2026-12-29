@@ -60,8 +60,8 @@
       <div class="stats" id="stats"></div>
       <div class="card">
         <div class="card-head"><h3>Recent activity</h3><a class="link" data-goto="audit">Open audit log</a></div>
-        <table class="tbl"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
-          <tbody id="recent"></tbody></table>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+          <tbody id="recent"></tbody></table></div>
       </div>
     </section>
 
@@ -85,10 +85,10 @@
             </select></label>
           <button class="ghost sm" id="peer-dir" title="Sort direction">A&#8594;Z</button>
         </div>
-        <table class="tbl" id="peer-table"><thead><tr>
+        <div class="tbl-wrap"><table class="tbl" id="peer-table"><thead><tr>
           <th data-sort="name">Name</th><th data-sort="email">Email</th><th data-sort="ip">IP</th>
           <th data-sort="state">Status</th><th data-sort="updated_at">Last updated</th><th class="right">Actions</th>
-        </tr></thead><tbody id="peers"></tbody></table>
+        </tr></thead><tbody id="peers"></tbody></table></div>
       </div>
     </section>
 
@@ -110,10 +110,10 @@
           <input id="inv-filter" type="search" placeholder="Search" class="search">
           <div class="chips" id="inv-chips"></div>
         </div>
-        <table class="tbl"><thead><tr>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr>
           <th data-isort="peer_id">Peer</th><th data-isort="email">Email</th><th data-isort="ip">IP</th><th data-isort="status">Status</th>
           <th data-isort="created_at">Created</th><th data-isort="expires_at">Expires</th><th class="right">Actions</th>
-        </tr></thead><tbody id="invites"></tbody></table>
+        </tr></thead><tbody id="invites"></tbody></table></div>
       </div>
     </section>
 
@@ -129,8 +129,8 @@
       <div class="page-head"><div><h1>Audit log</h1><p class="muted">Every sign-in and change, newest first.</p></div></div>
       <div class="card">
         <div class="toolbar"><input id="audit-filter" type="search" placeholder="Search actor, action or target" class="search"></div>
-        <table class="tbl"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Server</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
-          <tbody id="audit"></tbody></table>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Server</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+          <tbody id="audit"></tbody></table></div>
       </div>
     </section>
 
@@ -148,8 +148,8 @@
         </form>
       </div>
       <div class="card">
-        <table class="tbl"><thead><tr><th>User</th><th>Role</th><th>Added</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead>
-          <tbody id="users"></tbody></table>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>User</th><th>Role</th><th>Added</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead>
+          <tbody id="users"></tbody></table></div>
         <p class="small muted">Owners come from the config file and cannot be changed here. Role changes apply on the next click, no sign-out needed.</p>
       </div>
     </section>
@@ -209,10 +209,10 @@
         </div>
         <div class="card">
           <h3>Routes</h3>
-          <table class="tbl routes">
+          <div class="tbl-wrap"><table class="tbl routes">
             <thead><tr><th>Domains</th><th>SMTP host</th><th class="narrow">Port</th><th>Security</th><th>Username</th><th>Password</th><th></th></tr></thead>
             <tbody id="routes"></tbody>
-          </table>
+          </table></div>
           <div class="row mt"><button type="button" class="ghost sm" id="add-route">Add route</button></div>
         </div>
         <div class="row-end"><p class="small muted grow" id="mail-meta"></p>

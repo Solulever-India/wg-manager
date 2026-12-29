@@ -369,6 +369,10 @@ def create_app(cfg: Config, servers: dict[str, Server] | None = None, mailer=Non
             images["favicon"] = fv
         elif remove_favicon:
             images["favicon"] = None
+        cur = db.get_branding()
+        text = {k: v for k, v in text.items() if (v or None) != cur.get(k)}
+        if not text and not images:
+            return branding_public()
         db.set_branding(text, images, user)
         db.audit(user, "-", "settings.branding", ",".join(sorted(text)) or "-",
                  ", ".join(f"{k} {'removed' if v is None else 'sha256:' + hashlib.sha256(v[0]).hexdigest()[:16]}"

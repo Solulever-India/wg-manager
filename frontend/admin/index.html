@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WireGuard Manager</title>
-<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" id="favicon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme-init.js"></script>
 </head>
 <body>
 <div id="login" class="center hidden">
@@ -23,92 +24,218 @@
   </div>
 </div>
 
-<div id="app" class="hidden">
-  <header class="topbar">
-    <div class="brand"><span id="brand-logo"></span><span id="brand-name"></span><span class="sub">WireGuard Manager</span></div>
-    <div class="spacer"></div>
-    <select id="server" aria-label="Server"></select>
-    <span class="user" id="user"></span>
-    <button class="ghost sm" id="logout">Sign out</button>
-  </header>
-  <nav class="tabs" id="tabs">
-    <button data-tab="peers" class="active">Peers</button>
-    <button data-tab="invites">Invites</button>
-    <button data-tab="apply">Apply</button>
-    <button data-tab="audit">Audit</button>
-    <button data-tab="settings">Settings</button>
-  </nav>
-  <main>
-    <section id="tab-peers">
+<div id="app" class="shell hidden">
+  <aside class="side">
+    <div class="side-brand">
+      <span id="brand-logo"></span>
+      <div><div id="brand-name" class="b-name"></div><div id="brand-sub" class="b-sub">WireGuard Manager</div></div>
+    </div>
+    <label class="side-server" id="server-wrap">Server<select id="server" aria-label="Server"></select></label>
+    <nav id="nav">
+      <a data-page="overview"><span class="ico">&#9636;</span>Overview</a>
+      <a data-page="peers"><span class="ico">&#9673;</span>Peers<span class="count" id="n-peers"></span></a>
+      <a data-page="invites"><span class="ico">&#9993;</span>Invites<span class="count" id="n-invites"></span></a>
+      <a data-page="apply" data-role="operator"><span class="ico">&#8635;</span>Apply</a>
+      <a data-page="audit"><span class="ico">&#9776;</span>Audit log</a>
+      <div class="nav-sep" data-role="admin">Administration</div>
+      <a data-page="users" data-role="admin"><span class="ico">&#9787;</span>Users</a>
+      <a data-page="branding" data-role="admin"><span class="ico">&#9733;</span>Branding</a>
+      <a data-page="mail" data-role="admin"><span class="ico">&#9741;</span>Mail (SMTP)</a>
+    </nav>
+    <div class="side-foot">
+      <div class="seg" id="theme" role="group" aria-label="Theme">
+        <button type="button" data-theme="light">Light</button>
+        <button type="button" data-theme="dark">Dark</button>
+        <button type="button" data-theme="system">System</button>
+      </div>
+      <div class="me"><div id="user" class="me-mail"></div><span id="role" class="badge dim"></span></div>
+      <button class="ghost sm block" id="logout">Sign out</button>
+      <div class="muted tiny">wg-manager <span id="version"></span></div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <section id="page-overview">
+      <div class="page-head"><div><h1>Overview</h1><p class="muted" id="server-info"></p></div></div>
+      <div class="stats" id="stats"></div>
       <div class="card">
-        <div class="row"><h2 class="grow">Peers <span class="muted small" id="server-info"></span></h2>
-          <label class="fit">Filter<input id="peer-filter" type="search" placeholder="id, name, IP or email"></label></div>
-        <table><thead><tr><th>ID</th><th>Name</th><th>IP</th><th>State</th><th>Email</th><th></th></tr></thead>
-          <tbody id="peers"></tbody></table>
+        <div class="card-head"><h3>Recent activity</h3><a class="link" data-goto="audit">Open audit log</a></div>
+        <table class="tbl"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+          <tbody id="recent"></tbody></table>
       </div>
     </section>
 
-    <section id="tab-invites" class="hidden">
+    <section id="page-peers" class="hidden">
+      <div class="page-head">
+        <div><h1>Peers</h1><p class="muted">Everyone with a WireGuard profile on this server.</p></div>
+        <button data-role="operator" data-goto="invites">New invite</button>
+      </div>
       <div class="card">
-        <h2>New invite</h2>
-        <form id="invite-form" class="row">
+        <div class="toolbar">
+          <input id="peer-filter" type="search" placeholder="Search name, ID, IP or email" class="search">
+          <div class="chips" id="peer-chips"></div>
+          <label class="inline">Sort
+            <select id="peer-sort">
+              <option value="name">Name</option>
+              <option value="email">Email</option>
+              <option value="ip">IP</option>
+              <option value="state">Status</option>
+              <option value="updated_at">Last updated</option>
+              <option value="id">Peer ID</option>
+            </select></label>
+          <button class="ghost sm" id="peer-dir" title="Sort direction">A&#8594;Z</button>
+        </div>
+        <table class="tbl" id="peer-table"><thead><tr>
+          <th data-sort="name">Name</th><th data-sort="email">Email</th><th data-sort="ip">IP</th>
+          <th data-sort="state">Status</th><th data-sort="updated_at">Last updated</th><th class="right">Actions</th>
+        </tr></thead><tbody id="peers"></tbody></table>
+      </div>
+    </section>
+
+    <section id="page-invites" class="hidden">
+      <div class="page-head"><div><h1>Invites</h1><p class="muted">One-time links. The user makes their own key in the browser; the private key never leaves their device.</p></div></div>
+      <div class="card" data-role="operator">
+        <h3>New invite</h3>
+        <form id="invite-form" class="grid4">
           <label>Name<input name="name" required maxlength="80" placeholder="Jane Doe"></label>
           <label>Email<input name="email" type="email" required placeholder="jane@example.com"></label>
-          <label>Peer ID (optional)<input name="peer_id" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="from name"></label>
-          <label>IP (optional)<input name="ip" placeholder="next free"></label>
-          <button type="submit">Create and send</button>
+          <label>Peer ID <span class="opt">optional</span><input name="peer_id" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="from name"></label>
+          <label>IP <span class="opt">optional</span><input name="ip" id="ip-input" placeholder="next free" autocomplete="off"></label>
+          <div class="span4 row-end"><p class="small muted grow" id="ip-hint"></p><button type="submit">Create and send</button></div>
         </form>
         <div id="invite-result"></div>
       </div>
       <div class="card">
-        <h2>Invites</h2>
-        <table><thead><tr><th>Peer</th><th>Email</th><th>IP</th><th>Status</th><th>Created</th><th>Expires</th><th></th></tr></thead>
-          <tbody id="invites"></tbody></table>
+        <div class="toolbar">
+          <input id="inv-filter" type="search" placeholder="Search" class="search">
+          <div class="chips" id="inv-chips"></div>
+        </div>
+        <table class="tbl"><thead><tr>
+          <th data-isort="peer_id">Peer</th><th data-isort="email">Email</th><th data-isort="ip">IP</th><th data-isort="status">Status</th>
+          <th data-isort="created_at">Created</th><th data-isort="expires_at">Expires</th><th class="right">Actions</th>
+        </tr></thead><tbody id="invites"></tbody></table>
       </div>
     </section>
 
-    <section id="tab-apply" class="hidden">
+    <section id="page-apply" class="hidden">
+      <div class="page-head"><div><h1>Apply to server</h1><p class="muted">Check shows what would change. Apply validates the peer list first and only then loads it; connected users stay connected. A bad config is never loaded.</p></div></div>
       <div class="card">
-        <h2>Apply to server</h2>
-        <p class="muted">Check shows what would change. Apply loads the peers on the WireGuard server; connected users stay connected.</p>
         <div class="row"><button class="ghost" id="check">Check</button><button id="apply">Apply</button></div>
         <div id="apply-result"></div>
       </div>
     </section>
 
-    <section id="tab-audit" class="hidden">
+    <section id="page-audit" class="hidden">
+      <div class="page-head"><div><h1>Audit log</h1><p class="muted">Every sign-in and change, newest first.</p></div></div>
       <div class="card">
-        <h2>Audit log</h2>
-        <table><thead><tr><th>Time</th><th>Actor</th><th>Server</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+        <div class="toolbar"><input id="audit-filter" type="search" placeholder="Search actor, action or target" class="search"></div>
+        <table class="tbl"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Server</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
           <tbody id="audit"></tbody></table>
       </div>
     </section>
 
-    <section id="tab-settings" class="hidden">
+    <section id="page-users" class="hidden">
+      <div class="page-head"><div><h1>Users</h1><p class="muted" id="users-sub"></p></div></div>
       <div class="card">
-        <h2>Branding</h2>
-        <p class="muted">Shown in this console, on the invite page and in emails.</p>
-        <form id="branding-form">
-          <div class="row">
-            <label>Organization name<input name="org_name" maxlength="80"></label>
-            <label>Logo (PNG, JPEG or WebP, max 256 KB)<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
-          </div>
-          <div class="row mt">
-            <span id="branding-preview"></span>
-            <label class="auto"><input type="checkbox" name="remove_logo" value="true"> Remove logo</label>
-            <div class="spacer"></div>
-            <button type="submit">Save</button>
-          </div>
-          <p class="muted small" id="branding-meta"></p>
+        <h3>Add user</h3>
+        <form id="user-form" class="grid4">
+          <label class="span2">Email<input name="email" type="email" required placeholder="name@example.com"></label>
+          <label>Role<select name="role">
+            <option value="viewer">Viewer - read only</option>
+            <option value="operator">Operator - invites, edit, disable, apply</option>
+            <option value="admin">Admin - everything</option></select></label>
+          <div class="row-end"><button type="submit">Add user</button></div>
         </form>
       </div>
       <div class="card">
-        <h2>About</h2>
-        <p class="muted">wg-manager <span id="version"></span>. Servers and mail are set in the config file.</p>
+        <table class="tbl"><thead><tr><th>User</th><th>Role</th><th>Added</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead>
+          <tbody id="users"></tbody></table>
+        <p class="small muted">Owners come from the config file and cannot be changed here. Role changes apply on the next click, no sign-out needed.</p>
+      </div>
+    </section>
+
+    <section id="page-branding" class="hidden">
+      <div class="page-head"><div><h1>Branding</h1><p class="muted">Shown in this console, on the sign-in and invite pages and in emails. Leave a field empty to use the default.</p></div></div>
+      <form id="branding-form">
+        <div class="card">
+          <h3>Identity</h3>
+          <div class="grid2">
+            <label>Organization name<input name="org_name" maxlength="80" placeholder="Acme"></label>
+            <label>Console title<input name="console_title" maxlength="60" placeholder="WireGuard Manager"></label>
+            <label>Product name (in mail subjects)<input name="product_name" maxlength="60" placeholder="VPN"></label>
+            <label>Accent colour
+              <span class="color-row"><input type="color" name="accent_pick" value="#88171a"><input name="accent" maxlength="7" placeholder="#88171a (default)"></span></label>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Images</h3>
+          <div class="grid2">
+            <div class="img-field">
+              <div class="img-prev" id="logo-prev"></div>
+              <label>Logo (PNG, JPEG or WebP, max 256 KB)<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+              <label class="check"><input type="checkbox" name="remove_logo" value="true"> Remove logo</label>
+            </div>
+            <div class="img-field">
+              <div class="img-prev fav" id="favicon-prev"></div>
+              <label>Favicon (PNG or ICO, max 256 KB)<input name="favicon" type="file" accept="image/png,image/x-icon,.ico"></label>
+              <label class="check"><input type="checkbox" name="remove_favicon" value="true"> Remove favicon</label>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Contact and mail sender</h3>
+          <div class="grid2">
+            <label>Support email (shown on the invite page)<input name="support_email" type="email" maxlength="254" placeholder="it-help@example.com"></label>
+            <span></span>
+            <label>Sender name<input name="sender_name" maxlength="80" placeholder="from the mail settings"></label>
+            <label>Sender email<input name="sender_email" type="email" maxlength="254" placeholder="from the mail settings"></label>
+            <label class="span2">Note on the invite page<textarea name="invite_note" maxlength="500" rows="3" placeholder="Example: Questions? Call the IT desk."></textarea></label>
+          </div>
+          <p class="small muted">The sender email must be allowed by your mail provider (for example a verified SES identity), or mails will be rejected. Send a test from Mail after changing it.</p>
+        </div>
+        <div class="row-end"><p class="small muted grow" id="branding-meta"></p><button type="submit">Save branding</button></div>
+      </form>
+    </section>
+
+    <section id="page-mail" class="hidden">
+      <div class="page-head"><div><h1>Mail (SMTP) <span class="badge dim" id="mail-source"></span></h1>
+        <p class="muted">Mails go out through the first route whose domains match the recipient (<code>*</code> = any domain). Passwords are stored encrypted and never shown; leave the field empty to keep the current one.</p></div></div>
+      <form id="mail-form">
+        <div class="card">
+          <div class="grid2">
+            <label>Default sender (used when Branding has no sender email)<input name="from" maxlength="200" placeholder="VPN &lt;vpn@example.com&gt;"></label>
+            <label>Admin Cc on "VPN active" mails (comma separated)<input name="admin_cc"></label>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Routes</h3>
+          <table class="tbl routes">
+            <thead><tr><th>Domains</th><th>SMTP host</th><th class="narrow">Port</th><th>Security</th><th>Username</th><th>Password</th><th></th></tr></thead>
+            <tbody id="routes"></tbody>
+          </table>
+          <div class="row mt"><button type="button" class="ghost sm" id="add-route">Add route</button></div>
+        </div>
+        <div class="row-end"><p class="small muted grow" id="mail-meta"></p>
+          <button type="button" class="ghost" id="mail-reset">Use config file</button><button type="submit">Save mail settings</button></div>
+      </form>
+      <div class="card mt">
+        <h3>Test</h3>
+        <form id="mail-test" class="row-end">
+          <label class="grow">Send a test mail to<input name="to" type="email" required placeholder="you@example.com"></label>
+          <button type="submit" class="ghost">Send test</button>
+        </form>
       </div>
     </section>
   </main>
 </div>
+
+<dialog id="dlg" class="dlg">
+  <form method="dialog" id="dlg-form">
+    <h3 id="dlg-title"></h3>
+    <div id="dlg-body"></div>
+    <div class="row-end mt"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button value="ok" id="dlg-ok">OK</button></div>
+  </form>
+</dialog>
 <div class="toast" id="toast"></div>
 <script src="/static/admin.js"></script>
 </body>

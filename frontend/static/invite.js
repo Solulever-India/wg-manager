@@ -81,10 +81,25 @@
         const img = Object.assign(document.createElement("img"), { src: b.logo, alt: "" });
         $("#logo").replaceChildren(img);
       }
-      if (b.org_name) {
-        $("#title").textContent = `${b.org_name} VPN invite`;
-        $("#foot").textContent = b.org_name;
-        document.title = `${b.org_name} VPN invite`;
+      const product = b.product_name || "VPN";
+      const title = b.org_name ? `${b.org_name} ${product} invite` : `${product} invite`;
+      $("#title").textContent = title;
+      document.title = title;
+      if (b.org_name) $("#foot").textContent = b.org_name;
+      if (/^#[0-9a-fA-F]{6}$/.test(b.accent || "")) document.documentElement.style.setProperty("--accent", b.accent);
+      if (b.favicon) {
+        const fav = $("link[rel=icon]");
+        fav.href = b.favicon;
+        fav.removeAttribute("type");
+      }
+      if (b.invite_note) {
+        $("#note").textContent = b.invite_note;
+        $("#note").classList.remove("hidden");
+      }
+      if (b.support_email) {
+        const a = Object.assign(document.createElement("a"), { href: `mailto:${encodeURIComponent(b.support_email).replace("%40", "@")}`, textContent: b.support_email });
+        $("#help").replaceChildren("Need help? Write to ", a, ".");
+        $("#help").classList.remove("hidden");
       }
     } catch (_) {
       return;

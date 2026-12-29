@@ -42,7 +42,33 @@ CREATE TABLE IF NOT EXISTS branding (
     updated_by TEXT
 );
 INSERT OR IGNORE INTO branding(id) VALUES (1);
+CREATE TABLE IF NOT EXISTS users (
+    email TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    last_login INTEGER
+);
+CREATE TABLE IF NOT EXISTS peer_meta (
+    server_id TEXT NOT NULL,
+    peer_id TEXT NOT NULL,
+    email TEXT,
+    updated_at INTEGER NOT NULL,
+    updated_by TEXT NOT NULL,
+    PRIMARY KEY (server_id, peer_id)
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER,
+    updated_by TEXT
+);
 """
+
+BRANDING_TEXT = ("org_name", "console_title", "product_name", "accent", "support_email", "sender_name",
+                 "sender_email", "invite_note")
+BRANDING_COLUMNS = {**{k: "TEXT" for k in BRANDING_TEXT}, "favicon": "BLOB", "favicon_type": "TEXT",
+                    "favicon_hash": "TEXT"}
 
 OPEN_STATES = ("pending", "redeeming", "redeemed")
 
@@ -57,6 +83,10 @@ class DB:
         with self.lock:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.executescript(SCHEMA)
+            have = {r[1] for r in self.conn.execute("PRAGMA table_info(branding)")}
+            for col, kind in BRANDING_COLUMNS.items():
+                if col not in have:
+                    self.conn.execute(f"ALTER TABLE branding ADD COLUMN {col} {kind}")
 
     def q(self, sql: str, args: tuple = ()) -> list[dict]:
         with self.lock:
@@ -76,24 +106,40 @@ class DB:
             (int(time.time()), actor, server_id, action, target, result[:4000]),
         )
 
+    def touch_peer(self, server_id: str, peer_id: str, actor: str, email: str | None = None) -> None:
+        self.run("INSERT INTO peer_meta(server_id, peer_id, email, updated_at, updated_by) VALUES (?,?,?,?,?) "
+                 "ON CONFLICT(server_id, peer_id) DO UPDATE SET updated_at=excluded.updated_at, "
+                 "updated_by=excluded.updated_by, email=COALESCE(excluded.email, peer_meta.email)",
+                 (server_id, peer_id, email, int(time.time()), actor))
+
     def expire_old(self, now: int) -> None:
         self.run("UPDATE invites SET status='expired', token_sha256=NULL WHERE status='pending' AND expires_at<=?", (now,))
 
     def get_branding(self) -> dict:
-        return self.one("SELECT org_name, logo_type, logo_hash, updated_at, updated_by FROM branding WHERE id=1") or {}
+        cols = ", ".join(BRANDING_TEXT)
+        return self.one(f"SELECT {cols}, logo_type, logo_hash, favicon_type, favicon_hash, updated_at, updated_by "
+                        "FROM branding WHERE id=1") or {}
+
+    def get_image(self, kind: str) -> tuple[bytes, str] | None:
+        col = {"logo": "logo", "favicon": "favicon"}[kind]
+        r = self.one(f"SELECT {col} AS data, {col}_type AS type FROM branding WHERE id=1")
+        return (r["data"], r["type"]) if r and r["data"] else None
 
     def get_logo(self) -> tuple[bytes, str] | None:
-        r = self.one("SELECT logo, logo_type FROM branding WHERE id=1")
-        return (r["logo"], r["logo_type"]) if r and r["logo"] else None
+        return self.get_image("logo")
 
-    def set_branding(self, org_name: str | None, logo: bytes | None, logo_type: str | None, keep_logo: bool,
-                     actor: str) -> None:
+    def set_branding(self, text: dict, images: dict, actor: str) -> None:
         import hashlib
 
-        now = int(time.time())
-        if keep_logo:
-            self.run("UPDATE branding SET org_name=?, updated_at=?, updated_by=? WHERE id=1", (org_name, now, actor))
-        else:
-            h = hashlib.sha256(logo).hexdigest() if logo else None
-            self.run("UPDATE branding SET org_name=?, logo=?, logo_type=?, logo_hash=?, updated_at=?, updated_by=? WHERE id=1",
-                     (org_name, logo, logo_type, h, now, actor))
+        sets, args = [], []
+        for k in BRANDING_TEXT:
+            if k in text:
+                sets.append(f"{k}=?")
+                args.append(text[k] or None)
+        for kind, val in images.items():
+            data, typ = val if val else (None, None)
+            sets += [f"{kind}=?", f"{kind}_type=?", f"{kind}_hash=?"]
+            args += [data, typ, hashlib.sha256(data).hexdigest() if data else None]
+        sets += ["updated_at=?", "updated_by=?"]
+        args += [int(time.time()), actor]
+        self.run(f"UPDATE branding SET {', '.join(sets)} WHERE id=1", tuple(args))

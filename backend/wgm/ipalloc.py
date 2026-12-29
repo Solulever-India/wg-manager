@@ -29,3 +29,32 @@ def next_free(start: str, end: str, used: Iterable[str]) -> str | None:
             return str(cur)
         cur += 1
     return None
+
+
+def networks(allowed_ips: str) -> list:
+    out = []
+    for part in (allowed_ips or "").split(","):
+        part = part.strip()
+        if part:
+            try:
+                out.append(ipaddress.ip_network(part, strict=False))
+            except ValueError:
+                continue
+    return out
+
+
+def owner(ip: str, owned: list[tuple[object, str]]) -> str | None:
+    a = ipaddress.ip_address(ip)
+    for net, who in owned:
+        if a in net:
+            return who
+    return None
+
+
+def next_free_excluding(start: str, end: str, owned: list[tuple[object, str]]) -> str | None:
+    cur, last = ipaddress.ip_address(start), ipaddress.ip_address(end)
+    while cur <= last:
+        if not any(cur in net for net, _ in owned):
+            return str(cur)
+        cur += 1
+    return None

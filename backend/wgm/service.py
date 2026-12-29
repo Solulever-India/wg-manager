@@ -36,8 +36,8 @@ class Server:
 class Service:
     def __init__(self, cfg: Config, db: DB, servers: dict[str, Server], mailer: Mailer, clock=time.time):
         self.cfg, self.db, self.servers, self.mailer, self.clock = cfg, db, servers, mailer, clock
-        self.product = cfg.mail.get("product_name", "VPN")
-        self.admin_cc = [x.lower() for x in cfg.mail.get("admin_cc", cfg.auth.admins)]
+        self.profile = lambda: (cfg.mail.get("product_name", "VPN"),
+                                [x.lower() for x in cfg.mail.get("admin_cc", cfg.auth.admins)])
 
     def server(self, server_id: str) -> Server:
         s = self.servers.get(server_id)
@@ -60,6 +60,7 @@ class Service:
         emails = {r["peer_id"]: r["email"] for r in self.db.q(
             "SELECT peer_id, email FROM invites WHERE server_id=? AND status IN ('redeemed','applied') ORDER BY id",
             (server_id,))}
+        meta = {r["peer_id"]: r for r in self.db.q("SELECT * FROM peer_meta WHERE server_id=?", (server_id,))}
         out = []
         for e in s.registry.list():
             inv = invites.get(e["id"])
@@ -68,11 +69,15 @@ class Service:
                 state = "missing-key"
             elif inv and inv["status"] == "redeemed":
                 state = "waiting-for-apply"
-            out.append({**e, "state": state, "email": inv["email"] if inv else emails.get(e["id"])})
+            if not e.get("enabled", True):
+                state = "disabled" if e["id"] in store_ids else "revoked"
+            m = meta.get(e["id"], {})
+            out.append({**e, "state": state, "email": m.get("email") or (inv["email"] if inv else emails.get(e["id"])),
+                        "updated_at": m.get("updated_at"), "updated_by": m.get("updated_by")})
         reg_ids = {e["id"] for e in out}
         for pid in sorted(store_ids - reg_ids):
             out.append({"id": pid, "name": pid, "allowed_ips": "", "keepalive": "", "state": "missing-in-registry",
-                        "email": None})
+                        "enabled": True, "email": None, "updated_at": None, "updated_by": None})
         return out
 
     def invites(self, server_id: str) -> list[dict]:
@@ -83,10 +88,28 @@ class Service:
             r.pop("token_sha256", None)
         return rows
 
-    def _used_ips(self, s: Server, server_id: str) -> set[str]:
-        used = {ipalloc.first_host(e["allowed_ips"]) for e in s.registry.list()}
-        used |= {i["ip"] for i in self._open_invites(server_id)}
-        return {x for x in used if x}
+    def _owned(self, s: Server, server_id: str) -> list[tuple[object, str]]:
+        owned = [(n, f"peer {e['id']}") for e in s.registry.list() for n in ipalloc.networks(e["allowed_ips"])]
+        owned += [(n, f"invite {i['peer_id']} ({i['status']})") for i in self._open_invites(server_id)
+                  for n in ipalloc.networks(i["ip"])]
+        return owned
+
+    def ip_status(self, server_id: str, ip: str | None) -> dict:
+        s = self.server(server_id)
+        wg = s.cfg.wireguard
+        owned = self._owned(s, server_id)
+        out = {"next_free": ipalloc.next_free_excluding(wg.pool_start, wg.pool_end, owned),
+               "pool": f"{wg.pool_start} - {wg.pool_end}"}
+        if ip:
+            ip = ip.strip()
+            try:
+                in_pool = ipalloc.in_pool(ip, wg.pool_start, wg.pool_end)
+            except ValueError:
+                return {**out, "ip": ip, "ok": False, "reason": "not a valid IPv4 address"}
+            who = ipalloc.owner(ip, owned)
+            reason = (f"already used by {who}" if who else None) or (None if in_pool else "not in this server's pool")
+            out.update(ip=ip, ok=reason is None, reason=reason)
+        return out
 
     def _link(self, token: str) -> str:
         return f"{self.cfg.app.public_base_url}/invite/#{token}"
@@ -95,7 +118,7 @@ class Service:
         hours = self.cfg.app.invite_hours
         text = (
             f"Hello {inv['name']},\n\n"
-            f"You have been given access to {self.product} ({label}).\n\n"
+            f"You have been given access to {self.profile()[0]} ({label}).\n\n"
             f"1. Install the WireGuard app on the device that will use the VPN: https://www.wireguard.com/install/\n"
             f"2. Open this link on that device within {hours} hours (it works once):\n\n   {link}\n\n"
             f"3. The page creates your personal key on your device and gives you a config file (or QR code)\n"
@@ -103,7 +126,7 @@ class Service:
             f"You will get another mail when your access is switched on.\n"
             f"If you did not expect this mail, ignore it.\n"
         )
-        self.mailer.send([inv["email"]], f"Your {self.product} invite ({label})", text)
+        self.mailer.send([inv["email"]], f"Your {self.profile()[0]} invite ({label})", text)
 
     def create_invite(self, server_id: str, actor: str, name: str, email: str, peer_id: str | None = None,
                       ip: str | None = None) -> dict:
@@ -122,7 +145,7 @@ class Service:
             taken |= {i["peer_id"] for i in self._open_invites(server_id)}
             if peer_id in taken:
                 raise ServiceError(f"peer id {peer_id} is already used on this server", 409)
-            used = self._used_ips(s, server_id)
+            owned = self._owned(s, server_id)
             wg = s.cfg.wireguard
             if ip:
                 ip = ip.strip()
@@ -132,10 +155,11 @@ class Service:
                     ok = False
                 if not ok:
                     raise ServiceError("ip is not in this server's pool")
-                if ip in used:
-                    raise ServiceError(f"ip {ip} is already used", 409)
+                who = ipalloc.owner(ip, owned)
+                if who:
+                    raise ServiceError(f"ip {ip} is already used by {who}", 409)
             else:
-                ip = ipalloc.next_free(wg.pool_start, wg.pool_end, used)
+                ip = ipalloc.next_free_excluding(wg.pool_start, wg.pool_end, owned)
                 if not ip:
                     raise ServiceError("no free ip left in the pool", 409)
             token = keys.new_token()
@@ -244,6 +268,7 @@ class Service:
                 "UPDATE invites SET status='redeemed', token_sha256=NULL, redeemed_at=?, redeemed_ip=? WHERE id=?",
                 (self.now(), client_ip, inv["id"]),
             )
+        self.db.touch_peer(inv["server_id"], inv["peer_id"], f"invite:{inv['peer_id']}", inv["email"])
         self.db.audit(f"invite:{inv['peer_id']}", inv["server_id"], "invite.redeem", inv["peer_id"], f"from {client_ip}")
         wg = s.cfg.wireguard
         return {
@@ -258,6 +283,43 @@ class Service:
             "keepalive": wg.keepalive,
         }
 
+    def _consistency(self, s: Server) -> list[str]:
+        reg = s.registry.list()
+        store = s.store.list_peers()
+        problems = []
+        ids = [e["id"] for e in reg]
+        dup_ids = sorted({i for i in ids if ids.count(i) > 1})
+        if dup_ids:
+            problems.append(f"duplicate peer ids: {', '.join(dup_ids)}")
+        missing_key = sorted({e["id"] for e in reg if e.get("enabled", True)} - set(store))
+        if missing_key:
+            problems.append(f"no public key in the secret store for: {', '.join(missing_key)}")
+        missing_reg = sorted(set(store) - set(ids))
+        if missing_reg:
+            problems.append(f"public key without registry entry: {', '.join(missing_reg)}")
+        keys_seen: dict[str, str] = {}
+        for pid, pk in store.items():
+            try:
+                keys.validate_public_key(pk)
+            except keys.KeyError_:
+                problems.append(f"invalid public key for {pid}")
+            if pk in keys_seen:
+                problems.append(f"same public key used by {keys_seen[pk]} and {pid}")
+            keys_seen.setdefault(pk, pid)
+        nets = []
+        for e in reg:
+            n = ipalloc.networks(e["allowed_ips"])
+            if not n:
+                problems.append(f"no valid allowed_ips for {e['id']}")
+            if not n and not e.get("enabled", True):
+                continue
+            for a in n:
+                for b, other in nets:
+                    if a.overlaps(b):
+                        problems.append(f"allowed_ips of {e['id']} ({a}) overlap {other} ({b})")
+                nets.append((a, e["id"]))
+        return problems
+
     def check(self, server_id: str, actor: str) -> dict:
         s = self.server(server_id)
         rc, out = s.applier.check()
@@ -268,6 +330,15 @@ class Service:
         s = self.server(server_id)
         with s.lock:
             waiting = self.db.q("SELECT * FROM invites WHERE server_id=? AND status='redeemed'", (server_id,))
+            problems = self._consistency(s)
+            if problems:
+                self.db.audit(actor, server_id, "apply.run", "-", "refused: " + "; ".join(problems)[:500])
+                return {"rc": -1, "output": "Apply refused, nothing was changed on the server:\n- " + "\n- ".join(problems),
+                        "activated": []}
+            crc, cout = s.applier.check()
+            if crc != 0:
+                self.db.audit(actor, server_id, "apply.run", "-", f"refused: check rc={crc}")
+                return {"rc": crc, "output": "Check failed, apply was not run:\n" + cout, "activated": []}
             rc, out = s.applier.apply()
             self.db.audit(actor, server_id, "apply.run", ",".join(i["peer_id"] for i in waiting) or "-", f"rc={rc}")
             if rc != 0:
@@ -278,31 +349,81 @@ class Service:
                 if inv["peer_id"] not in live:
                     continue
                 self.db.run("UPDATE invites SET status='applied', applied_at=? WHERE id=?", (self.now(), inv["id"]))
+                self.db.touch_peer(server_id, inv["peer_id"], actor, inv["email"])
                 activated.append(inv["peer_id"])
                 try:
                     self.mailer.send(
-                        [inv["email"]], f"Your {self.product} access is active ({s.cfg.label})",
-                        f"Hello {inv['name']},\n\nYour {self.product} access on {s.cfg.label} is active now.\n"
+                        [inv["email"]], f"Your {self.profile()[0]} access is active ({s.cfg.label})",
+                        f"Hello {inv['name']},\n\nYour {self.profile()[0]} access on {s.cfg.label} is active now.\n"
                         f"Switch on the tunnel in the WireGuard app.\n",
-                        cc=[a for a in self.admin_cc if a != inv["email"]],
+                        cc=[a for a in self.profile()[1] if a != inv["email"]],
                     )
                 except MailError as e:
                     self.db.audit("system", server_id, "mail.active", inv["peer_id"], f"failed: {e}")
         return {"rc": rc, "output": out, "activated": activated}
 
+    def _peer(self, s: Server, peer_id: str) -> dict:
+        e = next((e for e in s.registry.list() if e["id"] == peer_id), None)
+        if not e:
+            raise ServiceError("peer not found", 404)
+        return e
+
+    def _close_invites(self, server_id: str, peer_id: str) -> None:
+        self.db.run("UPDATE invites SET status='revoked', token_sha256=NULL WHERE server_id=? AND peer_id=?"
+                    " AND status IN ('pending','redeeming','redeemed')", (server_id, peer_id))
+
+    def edit_peer(self, server_id: str, peer_id: str, actor: str, name: str | None, email: str | None) -> dict:
+        s = self.server(server_id)
+        with s.lock:
+            self._peer(s, peer_id)
+            if name is not None:
+                name = name.strip()
+                if not name or len(name) > 80 or any(c in name for c in "\r\n#"):
+                    raise ServiceError("name must be 1-80 characters, no line breaks or #")
+                s.registry.update(peer_id, {"name": name}, actor, "rename")
+            if email is not None:
+                email = email.strip().lower()
+                if email and not keys.valid_email(email):
+                    raise ServiceError("enter a valid email address")
+            self.db.touch_peer(server_id, peer_id, actor, email or None)
+            if email == "":
+                self.db.run("UPDATE peer_meta SET email=NULL WHERE server_id=? AND peer_id=?", (server_id, peer_id))
+            self.db.audit(actor, server_id, "peer.edit", peer_id, f"name={name!r} email={email!r}")
+        return {"ok": True}
+
+    def set_peer_enabled(self, server_id: str, peer_id: str, enabled: bool, actor: str) -> dict:
+        s = self.server(server_id)
+        with s.lock:
+            e = self._peer(s, peer_id)
+            if enabled and peer_id not in s.store.list_peers():
+                raise ServiceError("this peer was revoked and has no key any more - delete it and send a new invite", 409)
+            if e.get("enabled", True) == enabled:
+                raise ServiceError(f"peer is already {'enabled' if enabled else 'disabled'}", 409)
+            s.registry.update(peer_id, {"enabled": enabled}, actor, "enable" if enabled else "disable")
+            self.db.touch_peer(server_id, peer_id, actor)
+            self.db.audit(actor, server_id, "peer.enable" if enabled else "peer.disable", peer_id)
+        return {"ok": True, "apply": self.apply(server_id, actor)}
+
     def revoke_peer(self, server_id: str, peer_id: str, actor: str) -> dict:
+        s = self.server(server_id)
+        with s.lock:
+            self._peer(s, peer_id)
+            s.registry.update(peer_id, {"enabled": False}, actor, "revoke")
+            in_store = s.store.remove_peer(peer_id)
+            self._close_invites(server_id, peer_id)
+            self.db.touch_peer(server_id, peer_id, actor)
+            self.db.audit(actor, server_id, "peer.revoke", peer_id, f"key removed={in_store}")
+        return {"revoked": True, "apply": self.apply(server_id, actor)}
+
+    def delete_peer(self, server_id: str, peer_id: str, actor: str) -> dict:
         s = self.server(server_id)
         with s.lock:
             in_reg = s.registry.remove(peer_id, actor)
             in_store = s.store.remove_peer(peer_id)
-            self.db.run(
-                "UPDATE invites SET status='revoked', token_sha256=NULL WHERE server_id=? AND peer_id=?"
-                " AND status IN ('pending','redeemed','applied','expired')",
-                (server_id, peer_id),
-            )
+            self._close_invites(server_id, peer_id)
             if not (in_reg or in_store):
-                self.db.audit(actor, server_id, "peer.revoke", peer_id, "not found")
+                self.db.audit(actor, server_id, "peer.delete", peer_id, "not found")
                 raise ServiceError("peer not found", 404)
-            self.db.audit(actor, server_id, "peer.revoke", peer_id, f"registry={in_reg} store={in_store}")
-        result = self.apply(server_id, actor)
-        return {"revoked": True, "apply": result}
+            self.db.run("DELETE FROM peer_meta WHERE server_id=? AND peer_id=?", (server_id, peer_id))
+            self.db.audit(actor, server_id, "peer.delete", peer_id, f"registry={in_reg} store={in_store}")
+        return {"deleted": True, "apply": self.apply(server_id, actor)}

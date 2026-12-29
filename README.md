@@ -14,12 +14,25 @@ One instance can manage several WireGuard servers, each with its own secret stor
   RFC 7748 self-test). The server, database, git, mails and logs only ever see the public key.
 - **One-time invites**: 24 h by default, single use, token in the URL fragment, only its SHA-256 stored.
 - **Config download and QR code** for desktop and mobile WireGuard apps.
-- **Manual apply** with a check run first; **revoke** removes the peer and applies immediately.
+- **Manual apply** with a check run first.
+- **Peer actions**: edit name and email, **disable** / **enable** (key and IP kept), **revoke** (key deleted, entry and IP
+  kept as revoked) and **delete** (everything removed, IP freed). Each one updates the server immediately. Disabled
+  peers are written as `enabled: false` in the peer list; your apply step must skip them.
+- **Peer list** with search, status filters and sorting by name, email, IP, status or last update.
 - **Multiple servers** in one console, with a server switcher.
 - **Mail routing per recipient domain**, e.g. internal users through Microsoft 365 direct send, everyone else through
   Amazon SES.
-- **Google sign-in** restricted to one Workspace domain plus an admin list.
-- **Branding** (organization name and logo) on the console, the invite page and in mails.
+- **Google sign-in** restricted to one Workspace domain.
+- **User management**: owners come from the config file; admins add more users in the UI as `viewer` (read only),
+  `operator` (invites, edit, disable/enable, apply) or `admin` (also revoke, delete, users, branding, mail).
+- **Branding**: organization name, console title, product name, accent colour, logo, favicon, support email, mail
+  sender and a note on the invite page.
+- **Mail settings in the UI** (From, routes, SMTP credentials, test mail). Passwords are stored encrypted with a key
+  derived from the session secret (rotating that secret means entering SMTP passwords again) and are never shown.
+- **Safe apply**: IPs already used by a peer, a pending invite or another peer's routed subnet are refused (checked
+  live in the form); Apply refuses an inconsistent state (duplicate or overlapping allowed IPs, duplicate or invalid
+  keys, missing keys) and runs the check command first.
+- Red theme (accent colour configurable) with light, dark and system-default modes.
 - **Audit log** of every admin and invite action.
 - Separate public listener that serves only the invite page and `/api/invite/*`.
 

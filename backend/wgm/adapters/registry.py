@@ -20,7 +20,8 @@ def entry_line(indent: str, entry: dict) -> str:
     q = json.dumps
     return (
         f'{indent}- {{ id: {q(entry["id"])}, name: {q(entry["name"])}, '
-        f'allowed_ips: {q(entry["allowed_ips"])}, keepalive: {q(str(entry.get("keepalive", "")))} }}'
+        f'allowed_ips: {q(entry["allowed_ips"])}, keepalive: {q(str(entry.get("keepalive", "")))}'
+        + ("" if entry.get("enabled", True) else ", enabled: false") + " }"
     )
 
 
@@ -65,6 +66,22 @@ def remove_from_text(text: str, key: str, peer_id: str) -> tuple[str, bool]:
     return "\n".join(keep), removed
 
 
+def replace_in_text(text: str, key: str, peer_id: str, change: dict) -> tuple[str, bool]:
+    lines = text.split("\n")
+    idx, end, indent = _list_span(lines, key)
+    found = False
+    for i in range(idx + 1, end):
+        item = yaml.safe_load(lines[i].strip()[2:])
+        if isinstance(item, dict) and str(item.get("id")) == peer_id:
+            cur = entries_from_text(f"{key}:\n{lines[i]}", key)[0]
+            new = {**cur, **change}
+            if new == cur:
+                return text, False
+            lines[i] = entry_line(indent, new)
+            found = True
+    return "\n".join(lines), found
+
+
 def entries_from_text(text: str, key: str) -> list[dict]:
     data = yaml.safe_load(text) or {}
     items = data.get(key) or []
@@ -75,6 +92,7 @@ def entries_from_text(text: str, key: str) -> list[dict]:
             "name": str(it.get("name", it["id"])),
             "allowed_ips": str(it.get("allowed_ips", "")),
             "keepalive": str(it.get("keepalive", "")),
+            "enabled": it.get("enabled", True) is not False,
         })
     return out
 
@@ -87,6 +105,9 @@ class Registry:
         raise NotImplementedError
 
     def remove(self, peer_id: str, actor: str) -> bool:
+        raise NotImplementedError
+
+    def update(self, peer_id: str, change: dict, actor: str, action: str = "update") -> bool:
         raise NotImplementedError
 
 
@@ -110,6 +131,13 @@ class MemoryRegistry(Registry):
         before = len(self.entries)
         self.entries = [e for e in self.entries if e["id"] != peer_id]
         return len(self.entries) != before
+
+    def update(self, peer_id: str, change: dict, actor: str, action: str = "update") -> bool:
+        for e in self.entries:
+            if e["id"] == peer_id:
+                e.update(change)
+                return True
+        return False
 
 
 class GitYamlRegistry(Registry):
@@ -203,6 +231,19 @@ class GitYamlRegistry(Registry):
                 raise RegistryError("registry edit did not remove the peer")
             return new, removed
         return self._change("remove", peer_id, actor, edit)
+
+    def update(self, peer_id: str, change: dict, actor: str, action: str = "update") -> bool:
+        found = []
+
+        def edit(text):
+            new, changed = replace_in_text(text, self.key, peer_id, change)
+            found.append(changed or any(e["id"] == peer_id for e in entries_from_text(text, self.key)))
+            if changed and not any(e["id"] == peer_id and all(e[k] == v for k, v in change.items())
+                                   for e in entries_from_text(new, self.key)):
+                raise RegistryError("registry edit did not change the peer")
+            return new, changed
+        self._change(action, peer_id, actor, edit)
+        return bool(found and found[-1])
 
 
 def build(cfg: dict, server_id: str, data_dir: str) -> Registry:

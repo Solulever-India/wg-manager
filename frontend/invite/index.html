@@ -7,12 +7,14 @@
 <title>VPN invite</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme-init.js"></script>
 </head>
 <body>
 <div class="center">
   <div class="card invite">
     <div class="head"><span id="logo"><span class="mark">WG</span></span><h2 id="title">VPN invite</h2></div>
 
+    <div id="note" class="msg warn note hidden"></div>
     <div id="loading" class="muted">Checking your invite...</div>
     <div id="error" class="msg err hidden"></div>
 
@@ -43,6 +45,7 @@
         <li>Do not share this file. It contains your private key.</li>
       </ol>
     </div>
+    <p id="help" class="small muted mt hidden"></p>
   </div>
 </div>
 <footer class="foot" id="foot"></footer>

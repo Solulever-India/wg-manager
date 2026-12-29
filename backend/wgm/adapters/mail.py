@@ -65,19 +65,21 @@ class SmtpRouter(Mailer):
 
     def _deliver(self, r: dict, msg: EmailMessage, rcpts: list[str]) -> None:
         host, port = r["host"], int(r.get("port", 587))
+        security = r.get("security") or ("ssl" if r.get("ssl") else "starttls" if r.get("starttls", True) else "none")
         try:
-            if r.get("ssl"):
+            if security == "ssl":
                 s = smtplib.SMTP_SSL(host, port, timeout=self.timeout, context=ssl.create_default_context())
             else:
                 s = smtplib.SMTP(host, port, timeout=self.timeout)
             with s:
                 s.ehlo()
-                if r.get("starttls", True) and not r.get("ssl"):
+                if security == "starttls":
                     s.starttls(context=ssl.create_default_context())
                     s.ehlo()
                 user = r.get("username") or read_secret_file(r.get("username_file"))
                 if user:
-                    s.login(user, read_secret_file(r.get("password_file")) or "")
+                    pw = r["password"] if r.get("password") is not None else read_secret_file(r.get("password_file"))
+                    s.login(user, pw or "")
                 s.send_message(msg, to_addrs=rcpts)
         except (smtplib.SMTPException, OSError) as e:
             raise MailError(f"mail via {host} failed: {type(e).__name__}") from None

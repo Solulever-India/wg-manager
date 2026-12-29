@@ -68,8 +68,11 @@ def test_revoke_peer_is_immediate(env):
     r = c.post("/api/servers/main/peers/existing/revoke", headers={"x-csrf-token": csrf})
     assert r.status_code == 200, r.text
     s = env["servers"]["main"]
-    assert "existing" not in s.store.peers and not s.registry.entries
-    assert s.applier.calls == ["apply"]
+    assert "existing" not in s.store.peers and s.registry.entries[0]["enabled"] is False
+    assert s.applier.calls == ["check", "apply"]
+    peer = c.get("/api/servers/main/peers").json()[0]
+    assert peer["state"] == "revoked" and peer["updated_at"]
+    assert c.post("/api/servers/main/peers/existing/enable", headers={"x-csrf-token": csrf}).status_code == 409
     assert env["servers"]["lab"].store.peers.get("existing")
 
 
@@ -216,3 +219,79 @@ def test_audit_has_no_tokens(env):
     c.post("/api/invite/redeem", json={"token": token, "public_key": pub(3)})
     rows = c.get("/api/audit").json()
     assert rows and token not in str(rows) and pub(3) not in str(rows)
+
+
+def test_ip_check_and_subnet_owner(env):
+    c = env["client"]
+    csrf = login(c)
+    s = env["servers"]["main"]
+    s.registry.entries.append({"id": "router", "name": "Router", "allowed_ips": "10.8.0.6/32,10.8.0.4/31", "keepalive": "30"})
+    s.store.peers["router"] = pub(60)
+    r = c.get("/api/servers/main/ip-check", params={"ip": "10.8.0.5"}).json()
+    assert not r["ok"] and "router" in r["reason"]
+    assert c.get("/api/servers/main/ip-check", params={"ip": "10.8.0.2"}).json()["reason"].startswith("already used by peer existing")
+    assert c.get("/api/servers/main/ip-check", params={"ip": "10.9.9.9"}).json()["reason"] == "not in this server's pool"
+    assert c.get("/api/servers/main/ip-check", params={"ip": "nope"}).json()["ok"] is False
+    assert c.get("/api/servers/main/ip-check").json()["next_free"] == "10.8.0.3"
+    r = create(env, csrf, name="Clash", ip="10.8.0.5")
+    assert r.status_code == 409 and "router" in r.json()["detail"]
+    assert create(env, csrf, name="Auto").json()["invite"]["ip"] == "10.8.0.3"
+    assert create(env, csrf, name="Auto two").status_code == 409
+
+
+def test_apply_refuses_inconsistent_state(env):
+    c = env["client"]
+    csrf = login(c)
+    s = env["servers"]["main"]
+    s.registry.entries.append({"id": "dup", "name": "Dup", "allowed_ips": "10.8.0.2/32", "keepalive": "30"})
+    s.store.peers["dup"] = pub(1)
+    r = c.post("/api/servers/main/apply", headers={"x-csrf-token": csrf}).json()
+    assert r["rc"] != 0 and "overlap" in r["output"] and "same public key" in r["output"]
+    assert s.applier.calls == []
+
+
+def test_apply_stops_when_check_fails(env):
+    c = env["client"]
+    csrf = login(c)
+    s = env["servers"]["main"]
+    s.applier.rc = 2
+    r = c.post("/api/servers/main/apply", headers={"x-csrf-token": csrf}).json()
+    assert r["rc"] == 2 and r["output"].startswith("Check failed")
+    assert s.applier.calls == ["check"]
+
+
+def test_mail_settings_ui(env, monkeypatch):
+    from wgm.adapters import mail as mail_mod
+    sent = []
+    monkeypatch.setattr(mail_mod.SmtpRouter, "_deliver", lambda self, r, msg, rcpts: sent.append((r, msg, rcpts)))
+    c = env["client"]
+    csrf = login(c)
+    h = {"x-csrf-token": csrf}
+    assert c.get("/api/settings/mail").json()["source"] == "config"
+    body = {"from": "VPN <vpn@example.com>", "product_name": "Acme VPN", "admin_cc": ["admin@example.com"],
+            "routes": [{"domains": "example.com", "host": "relay.example.com", "port": 25, "security": "starttls"},
+                       {"domains": ["*"], "host": "smtp.mailer.test", "port": 587, "security": "starttls",
+                        "username": "AKIAEXAMPLE", "password": "p@ss-word"}]}
+    r = c.put("/api/settings/mail", json=body, headers=h)
+    assert r.status_code == 200, r.text
+    pub_view = r.json()
+    assert pub_view["source"] == "ui" and pub_view["routes"][1]["password_set"] is True
+    assert "p@ss-word" not in r.text and "p@ss-word" not in str(env["app"].state.db.q("SELECT * FROM settings"))
+    body["routes"][1].pop("password")
+    assert c.put("/api/settings/mail", json=body, headers=h).json()["routes"][1]["password_set"] is True
+    body["routes"][1]["username"] = "OTHERUSER"
+    assert c.put("/api/settings/mail", json=body, headers=h).status_code == 400
+    body["routes"][1]["username"] = "AKIAEXAMPLE"
+    for bad in [{"from": "nope"}, {"routes": []}, {"routes": [{"domains": "bad domain!", "host": "h", "port": 25, "security": "starttls"}]},
+                {"routes": [{"domains": "*", "host": "h\nx", "port": 25, "security": "starttls"}]},
+                {"routes": [{"domains": "*", "host": "h", "port": 70000, "security": "starttls"}]},
+                {"routes": [{"domains": "*", "host": "h", "port": 25, "security": "plain"}]}]:
+        assert c.put("/api/settings/mail", json={**body, **bad}, headers=h).status_code == 400
+    assert c.post("/api/settings/mail/test", json={"to": "someone@gmail.com"}, headers=h).status_code == 200
+    route, msg, rcpts = sent[-1]
+    assert route["host"] == "smtp.mailer.test" and route["password"] == "p@ss-word" and rcpts == ["someone@gmail.com"]
+    assert msg["From"] == "VPN <vpn@example.com>"
+    create(env, csrf, name="Mail Via Ui", email="m@example.com")
+    assert sent[-1][0]["host"] == "relay.example.com" and "Acme VPN" in sent[-1][1]["Subject"]
+    assert c.post("/api/settings/mail/reset", headers=h).json()["source"] == "config"
+    assert "p@ss-word" not in str(c.get("/api/audit").json())

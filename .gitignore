@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+secrets/
+config/config.yaml
+node_modules/
+.env
+*.env
+*.pem
+*.key
+*.p12
+*credentials*.json
+id_*
+!*.example.*

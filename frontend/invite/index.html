@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>VPN invite</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/theme.css">
+</head>
+<body>
+<div class="center">
+  <div class="card invite">
+    <div class="head"><span id="logo"><span class="mark">WG</span></span><h2 id="title">VPN invite</h2></div>
+
+    <div id="loading" class="muted">Checking your invite...</div>
+    <div id="error" class="msg err hidden"></div>
+
+    <div id="step-start" class="hidden">
+      <p>Hi <b id="who"></b>, you have been invited to the <b id="server"></b> VPN.</p>
+      <p class="muted small">This link works once and expires <span id="expires"></span>.</p>
+      <ol class="steps">
+        <li>Install the WireGuard app from <a href="https://www.wireguard.com/install/" target="_blank" rel="noopener noreferrer">wireguard.com/install</a>.</li>
+        <li>Press the button below. Your private key is created in this browser and is never sent to anyone.</li>
+        <li>Download the config file or scan the QR code with the WireGuard app.</li>
+      </ol>
+      <button id="go">Create my VPN config</button>
+    </div>
+
+    <div id="step-done" class="hidden">
+      <div class="msg warn"><b>Save your config now.</b> This page shows it only once. If you lose it, ask an admin for a new invite.</div>
+      <div class="row mt">
+        <button id="download">Download config file</button>
+        <button class="ghost" id="toggle-qr">Show QR code (phone)</button>
+        <button class="ghost" id="toggle-text">Show config text</button>
+      </div>
+      <div id="qr" class="hidden mt"><div class="qr"><img id="qr-img" alt="WireGuard config QR code"></div></div>
+      <pre id="conf" class="hidden mt"></pre>
+      <h3 class="mt">What next</h3>
+      <ol class="steps">
+        <li>Import the file in the WireGuard app (Add tunnel / Import from file).</li>
+        <li>An admin will activate your access. You will get an email when it is ready.</li>
+        <li>Do not share this file. It contains your private key.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+<footer class="foot" id="foot"></footer>
+<script src="/static/vendor/nacl-fast.min.js" integrity="sha384-05+sicyRJQ56XpL4U9HJ8YbtSzFDvAg7apPKOGV6A0JsAJKFM68jp5oLnUjG5mEp"></script>
+<script src="/static/vendor/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"></script>
+<script src="/static/invite.js"></script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WireGuard Manager</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/theme.css">
+</head>
+<body>
+<div id="login" class="center hidden">
+  <div class="card login">
+    <div class="logo" id="login-logo"></div>
+    <div class="wg" id="login-mark">WG</div>
+    <h2 id="login-title">WireGuard Manager</h2>
+    <p class="muted">Sign in with your organization account.</p>
+    <div id="login-error" class="msg err hidden"></div>
+    <a id="google-login" class="btn" href="/auth/login">Sign in with Google</a>
+    <form id="dev-login" class="hidden">
+      <input name="email" type="email" placeholder="admin@example.com" required autocomplete="username">
+      <button type="submit">Dev sign in</button>
+    </form>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="brand"><span id="brand-logo"></span><span id="brand-name"></span><span class="sub">WireGuard Manager</span></div>
+    <div class="spacer"></div>
+    <select id="server" aria-label="Server"></select>
+    <span class="user" id="user"></span>
+    <button class="ghost sm" id="logout">Sign out</button>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-tab="peers" class="active">Peers</button>
+    <button data-tab="invites">Invites</button>
+    <button data-tab="apply">Apply</button>
+    <button data-tab="audit">Audit</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+  <main>
+    <section id="tab-peers">
+      <div class="card">
+        <div class="row"><h2 class="grow">Peers <span class="muted small" id="server-info"></span></h2>
+          <label class="fit">Filter<input id="peer-filter" type="search" placeholder="id, name, IP or email"></label></div>
+        <table><thead><tr><th>ID</th><th>Name</th><th>IP</th><th>State</th><th>Email</th><th></th></tr></thead>
+          <tbody id="peers"></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-invites" class="hidden">
+      <div class="card">
+        <h2>New invite</h2>
+        <form id="invite-form" class="row">
+          <label>Name<input name="name" required maxlength="80" placeholder="Jane Doe"></label>
+          <label>Email<input name="email" type="email" required placeholder="jane@example.com"></label>
+          <label>Peer ID (optional)<input name="peer_id" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="from name"></label>
+          <label>IP (optional)<input name="ip" placeholder="next free"></label>
+          <button type="submit">Create and send</button>
+        </form>
+        <div id="invite-result"></div>
+      </div>
+      <div class="card">
+        <h2>Invites</h2>
+        <table><thead><tr><th>Peer</th><th>Email</th><th>IP</th><th>Status</th><th>Created</th><th>Expires</th><th></th></tr></thead>
+          <tbody id="invites"></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-apply" class="hidden">
+      <div class="card">
+        <h2>Apply to server</h2>
+        <p class="muted">Check shows what would change. Apply loads the peers on the WireGuard server; connected users stay connected.</p>
+        <div class="row"><button class="ghost" id="check">Check</button><button id="apply">Apply</button></div>
+        <div id="apply-result"></div>
+      </div>
+    </section>
+
+    <section id="tab-audit" class="hidden">
+      <div class="card">
+        <h2>Audit log</h2>
+        <table><thead><tr><th>Time</th><th>Actor</th><th>Server</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+          <tbody id="audit"></tbody></table>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="hidden">
+      <div class="card">
+        <h2>Branding</h2>
+        <p class="muted">Shown in this console, on the invite page and in emails.</p>
+        <form id="branding-form">
+          <div class="row">
+            <label>Organization name<input name="org_name" maxlength="80"></label>
+            <label>Logo (PNG, JPEG or WebP, max 256 KB)<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          </div>
+          <div class="row mt">
+            <span id="branding-preview"></span>
+            <label class="auto"><input type="checkbox" name="remove_logo" value="true"> Remove logo</label>
+            <div class="spacer"></div>
+            <button type="submit">Save</button>
+          </div>
+          <p class="muted small" id="branding-meta"></p>
+        </form>
+      </div>
+      <div class="card">
+        <h2>About</h2>
+        <p class="muted">wg-manager <span id="version"></span>. Servers and mail are set in the config file.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/admin.js"></script>
+</body>
+</html>

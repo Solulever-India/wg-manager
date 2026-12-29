@@ -1,0 +1,33 @@
+name: ${WGM_PROJECT:-wgm}
+
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      WGM_CONFIG: /etc/wgm/config.yaml
+    volumes:
+      - ${WGM_CONFIG_FILE:-./config/config.yaml}:/etc/wgm/config.yaml:ro
+      - ./secrets:/run/wgm:ro
+      - wgm-data:/data
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:uid=101", "/etc/nginx/conf.d:uid=101"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      WGM_TRUSTED_PROXY: ${WGM_TRUSTED_PROXY:-127.0.0.1/32}
+    ports:
+      - "${WGM_ADMIN_BIND:-127.0.0.1}:${WGM_ADMIN_PORT:-8080}:8080"
+      - "${WGM_PUBLIC_BIND:-127.0.0.1}:${WGM_PUBLIC_PORT:-8081}:8081"
+    depends_on: [backend]
+
+volumes:
+  wgm-data:

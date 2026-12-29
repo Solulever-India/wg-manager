@@ -1,0 +1,80 @@
+app:
+  public_base_url: https://vpn.example.com
+  database: /data/wgm.db
+  invite_hours: 24
+  session_secret_file: /run/wgm/session_secret
+  trusted_proxies: [172.16.0.0/12]
+
+auth:
+  mode: google
+  admin_base_url: https://wg-manager.example.com
+  google_client_id: 1234567890-abc.apps.googleusercontent.com
+  google_client_secret_file: /run/wgm/google_client_secret
+  allowed_domain: example.com
+  admins:
+    - alice@example.com
+    - bob@example.com
+
+mail:
+  type: smtp
+  from: "VPN <vpn@example.com>"
+  product_name: Example VPN
+  admin_cc: [alice@example.com, bob@example.com]
+  routes:
+    - domains: [example.com]
+      host: example-com.mail.protection.outlook.com
+      port: 25
+      starttls: true
+    - domains: ["*"]
+      host: email-smtp.us-east-1.amazonaws.com
+      port: 587
+      starttls: true
+      username_file: /run/wgm/ses_username
+      password_file: /run/wgm/ses_password
+
+servers:
+  - id: office
+    label: Office VPN
+    wireguard:
+      server_public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      endpoint: vpn.example.com:51820
+      dns: 10.8.0.1
+      mtu: 1420
+      keepalive: 25
+      client_allowed_ips: 10.0.0.0/8
+      ip_pool: { start: 10.8.0.10, end: 10.8.0.250 }
+    secret_store:
+      type: gcp
+      project: my-project
+      secret: wireguard-peers
+      key_prefix: peer__
+      credentials_file: /run/wgm/gcp_credentials.json
+    registry:
+      type: git
+      repo: git@github.com:example/infra.git
+      branch: main
+      path: vpn/group_vars/all.yml
+      list_key: wg_peers
+      ssh_key_file: /run/wgm/git_deploy_key
+      known_hosts_file: /run/wgm/known_hosts
+      author_name: wg-manager
+      author_email: wg-manager@example.com
+    apply:
+      type: command
+      timeout_seconds: 900
+      check: [ssh, -i, /run/wgm/apply_key, -o, BatchMode=yes, -o, StrictHostKeyChecking=yes,
+              -o, UserKnownHostsFile=/run/wgm/known_hosts, wgm-apply@automation.example.com, check]
+      apply: [ssh, -i, /run/wgm/apply_key, -o, BatchMode=yes, -o, StrictHostKeyChecking=yes,
+              -o, UserKnownHostsFile=/run/wgm/known_hosts, wgm-apply@automation.example.com, apply]
+
+  - id: lab
+    label: Lab VPN
+    wireguard:
+      server_public_key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=
+      endpoint: lab-vpn.example.com:51820
+      client_allowed_ips: 192.168.50.0/24
+      ip_pool: { start: 10.9.0.10, end: 10.9.0.100 }
+    secret_store: { type: gcp, project: my-project, secret: lab-wireguard-peers, credentials_file: /run/wgm/gcp_credentials.json }
+    registry: { type: git, repo: git@github.com:example/infra.git, path: lab-vpn/vars.yml,
+                ssh_key_file: /run/wgm/git_deploy_key, known_hosts_file: /run/wgm/known_hosts }
+    apply: { type: noop }

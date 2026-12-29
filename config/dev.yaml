@@ -1,0 +1,35 @@
+app:
+  public_base_url: http://localhost:8081
+  database: /data/wgm.db
+  session_secret: dev-only-not-a-secret-dev-only-not-a-secret
+  trusted_proxies: [172.16.0.0/12]
+
+auth:
+  mode: dev
+  admins: [admin@example.com]
+  allowed_domain: example.com
+
+mail: { type: memory, product_name: Dev VPN }
+
+servers:
+  - id: office
+    label: Office (demo)
+    wireguard:
+      server_public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      endpoint: vpn.example.com:51820
+      dns: 10.8.0.1
+      client_allowed_ips: 10.0.0.0/8
+      ip_pool: { start: 10.8.0.10, end: 10.8.0.50 }
+    secret_store: { type: memory }
+    registry: { type: memory }
+    apply: { type: noop }
+  - id: lab
+    label: Lab (demo)
+    wireguard:
+      server_public_key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=
+      endpoint: lab.example.com:51820
+      client_allowed_ips: 192.168.50.0/24
+      ip_pool: { start: 10.9.0.10, end: 10.9.0.20 }
+    secret_store: { type: memory }
+    registry: { type: memory }
+    apply: { type: noop }

@@ -161,7 +161,7 @@
     overview: loadOverview,
     peers: loadPeers,
     invites: async () => { await loadInvites(); if (can("operator")) await ipHint(); },
-    apply: async () => {},
+    apply: loadApply,
     audit: loadAudit,
     users: loadUsers,
     branding: loadBranding,
@@ -409,6 +409,28 @@
       btns.forEach((b) => (b.disabled = false));
     }
   }
+
+  async function loadApply() {
+    state.servers = await api("/api/servers");
+    const s = state.servers.find((x) => x.id === state.server) || {};
+    $("#auto-apply").checked = Boolean(s.auto_apply);
+    $("#auto-state").textContent = s.auto_apply ? "on" : "off";
+    $("#auto-state").className = `badge ${s.auto_apply ? "ok" : "dim"}`;
+  }
+
+  $("#auto-apply").addEventListener("change", guard(async (ev) => {
+    const on = ev.target.checked;
+    const ok = await dialog({ title: `Turn auto-apply ${on ? "on" : "off"}?`, ok: on ? "Turn on" : "Turn off", danger: on,
+      body: on ? "Every redeemed invite on this server is applied to the WireGuard server right away, without an operator clicking Apply."
+        : "Redeemed invites wait until an operator runs Apply." });
+    if (!ok) { ev.target.checked = !on; return; }
+    try {
+      await api(`/api/servers/${sid()}/auto-apply`, { method: "PUT", json: { enabled: on } });
+      toast(`Auto-apply is ${on ? "on" : "off"}.`);
+    } finally {
+      await loadApply();
+    }
+  }));
 
   function auditRows(rows, withServer) {
     return rows.map((a) => el("tr", {},

@@ -36,6 +36,7 @@ class Server:
 class Service:
     def __init__(self, cfg: Config, db: DB, servers: dict[str, Server], mailer: Mailer, clock=time.time):
         self.cfg, self.db, self.servers, self.mailer, self.clock = cfg, db, servers, mailer, clock
+        self.spawn = lambda fn: threading.Thread(target=fn, daemon=True).start()
         self.profile = lambda: (cfg.mail.get("product_name", "VPN"),
                                 [x.lower() for x in cfg.mail.get("admin_cc", cfg.auth.admins)])
 
@@ -270,6 +271,7 @@ class Service:
             )
         self.db.touch_peer(inv["server_id"], inv["peer_id"], f"invite:{inv['peer_id']}", inv["email"])
         self.db.audit(f"invite:{inv['peer_id']}", inv["server_id"], "invite.redeem", inv["peer_id"], f"from {client_ip}")
+        self._after_redeem(s, inv)
         wg = s.cfg.wireguard
         return {
             "peer_id": inv["peer_id"],
@@ -282,6 +284,54 @@ class Service:
             "allowed_ips": wg.client_allowed_ips,
             "keepalive": wg.keepalive,
         }
+
+    def auto_apply(self, server_id: str) -> bool:
+        self.server(server_id)
+        row = self.db.one("SELECT value FROM settings WHERE key=?", (f"auto_apply:{server_id}",))
+        return bool(row and row["value"] == "1")
+
+    def set_auto_apply(self, server_id: str, on: bool, actor: str) -> dict:
+        self.server(server_id)
+        self.db.run("INSERT INTO settings(key, value, updated_at, updated_by) VALUES (?,?,?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, "
+                    "updated_by=excluded.updated_by", (f"auto_apply:{server_id}", "1" if on else "0", self.now(), actor))
+        self.db.audit(actor, server_id, "settings.auto_apply", "-", "on" if on else "off")
+        return {"auto_apply": on}
+
+    def _admin_mail(self, server_id: str, peer_id: str, kind: str, subject: str, text: str) -> None:
+        admins = self.profile()[1]
+        if not admins:
+            return
+        try:
+            self.mailer.send(admins, subject, text)
+        except MailError as e:
+            self.db.audit("system", server_id, f"mail.{kind}", peer_id, f"failed: {e}")
+
+    def _after_redeem(self, s: Server, inv: dict) -> None:
+        sid, pid = s.cfg.id, inv["peer_id"]
+        auto = self.auto_apply(sid)
+        base = self.cfg.auth.admin_base_url
+        link = f"\nOpen the console: {base.rstrip('/')}/#/apply\n" if base else ""
+        what = ("Auto-apply is on: the server is being updated now. You get another mail only if that fails.\n"
+                if auto else "It is waiting for apply. Run Check and Apply in the console to switch it on.\n")
+        self._admin_mail(sid, pid, "redeemed", f"[{self.profile()[0]}] {inv['name']} created their key ({s.cfg.label})",
+                         f"{inv['name']} <{inv['email']}> opened their invite and created a key.\n\n"
+                         f"Server: {s.cfg.label}\nPeer: {pid}\nIP: {inv['ip']}\n\n{what}{link}")
+        if auto:
+            self.spawn(lambda: self._auto_apply(sid, pid, inv["name"], link))
+
+    def _auto_apply(self, server_id: str, peer_id: str, name: str, link: str) -> None:
+        try:
+            r = self.apply(server_id, "auto-apply")
+        except Exception as e:  # noqa: BLE001 - reported to admins below
+            r = {"rc": -2, "output": f"{type(e).__name__}: {e}"}
+        if r.get("rc") == 0:
+            return
+        s = self.server(server_id)
+        self._admin_mail(server_id, peer_id, "auto_apply", f"[{self.profile()[0]}] Auto-apply FAILED for {name} ({s.cfg.label})",
+                         f"Auto-apply after {peer_id} redeemed its invite did not finish (rc {r.get('rc')}).\n"
+                         f"Nothing was loaded on the server; the peer is still waiting for apply.\n"
+                         f"Fix the problem below and run Apply in the console.{link}\n\n{(r.get('output') or '')[:3000]}\n")
 
     def _consistency(self, s: Server) -> list[str]:
         reg = s.registry.list()

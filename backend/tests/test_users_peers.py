@@ -123,3 +123,60 @@ def test_branding_fields_and_favicon(env, monkeypatch):
     assert r.status_code == 200, r.text
     assert c.post("/api/settings/mail/test", json={"to": ADMIN}, headers=h(csrf)).status_code == 200
     assert sent and sent[-1] == "Acme VPN <vpn@example.com>"
+
+
+def _redeem(env, csrf, name, email, key):
+    from conftest import pub, token_from_mail
+    c = env["client"]
+    r = c.post("/api/servers/main/invites", json={"name": name, "email": email}, headers=h(csrf))
+    assert r.status_code == 200, r.text
+    token = token_from_mail(env["mailer"].outbox[-1])
+    anon = c.__class__(env["app"])
+    assert anon.post("/api/invite/redeem", json={"token": token, "public_key": pub(key)}).status_code == 200
+
+
+def test_redeem_mails_admins_auto_apply_off(env):
+    c = env["client"]
+    csrf = login(c)
+    env["svc"].spawn = lambda fn: fn()
+    assert c.get("/api/servers").json()[0]["auto_apply"] is False
+    _redeem(env, csrf, "Jane Doe", "jane@example.com", 21)
+    m = env["mailer"].outbox[-1]
+    assert ADMIN in m["to"] and "created their key" in m["subject"] and "waiting for apply" in m["text"]
+    assert env["servers"]["main"].applier.calls == []
+
+
+def test_auto_apply_on(env):
+    c = env["client"]
+    csrf = login(c)
+    env["svc"].spawn = lambda fn: fn()
+    v = c.__class__(env["app"])
+    c.post("/api/users", json={"email": "op@example.com", "role": "operator"}, headers=h(csrf))
+    vcsrf = login(v, "op@example.com")
+    assert v.put("/api/servers/main/auto-apply", json={"enabled": True}, headers=h(vcsrf)).status_code == 403
+    assert c.put("/api/servers/main/auto-apply", json={"enabled": "yes"}, headers=h(csrf)).status_code == 400
+    assert c.put("/api/servers/main/auto-apply", json={"enabled": True}, headers=h(csrf)).status_code == 200
+    assert {x["id"]: x["auto_apply"] for x in c.get("/api/servers").json()} == {"main": True, "lab": False}
+    _redeem(env, csrf, "Jane Doe", "jane@example.com", 22)
+    s = env["servers"]["main"]
+    assert s.applier.calls == ["check", "apply"]
+    subjects = [m["subject"] for m in env["mailer"].outbox]
+    assert any("created their key" in x for x in subjects) and any("access is active" in x for x in subjects)
+    peers = {p["id"]: p for p in c.get("/api/servers/main/peers").json()}
+    assert peers["jane-doe"]["state"] == "active"
+    assert any(a["actor"] == "auto-apply" for a in c.get("/api/audit").json())
+
+
+def test_auto_apply_failure_alerts_admins(env):
+    c = env["client"]
+    csrf = login(c)
+    env["svc"].spawn = lambda fn: fn()
+    c.put("/api/servers/main/auto-apply", json={"enabled": True}, headers=h(csrf))
+    s = env["servers"]["main"]
+    s.applier.rc = 2
+    _redeem(env, csrf, "Jane Doe", "jane@example.com", 23)
+    assert s.applier.calls == ["check"]
+    alert = env["mailer"].outbox[-1]
+    assert "Auto-apply FAILED" in alert["subject"] and ADMIN in alert["to"] and "noop check" in alert["text"]
+    peers = {p["id"]: p for p in c.get("/api/servers/main/peers").json()}
+    assert peers["jane-doe"]["state"] == "waiting-for-apply"

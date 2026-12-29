@@ -238,7 +238,14 @@ def create_app(cfg: Config, servers: dict[str, Server] | None = None, mailer=Non
     @app.get("/api/servers")
     async def servers_list(_: str = Depends(viewer)):
         return [{"id": s.cfg.id, "label": s.cfg.label, "endpoint": s.cfg.wireguard.endpoint,
-                 "pool": f"{s.cfg.wireguard.pool_start} - {s.cfg.wireguard.pool_end}"} for s in svc.servers.values()]
+                 "pool": f"{s.cfg.wireguard.pool_start} - {s.cfg.wireguard.pool_end}",
+                 "auto_apply": svc.auto_apply(s.cfg.id)} for s in svc.servers.values()]
+
+    @app.put("/api/servers/{sid}/auto-apply")
+    def put_auto_apply(sid: str, body: dict, user: str = Depends(admin)):
+        if not isinstance(body.get("enabled"), bool):
+            raise HTTPException(400, "enabled must be true or false")
+        return svc.set_auto_apply(sid, body["enabled"], user)
 
     @app.get("/api/servers/{sid}/peers")
     def peers(sid: str, _: str = Depends(viewer)):

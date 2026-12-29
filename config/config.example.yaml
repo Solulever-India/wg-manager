@@ -75,6 +75,6 @@ servers:
       client_allowed_ips: 192.168.50.0/24
       ip_pool: { start: 10.9.0.10, end: 10.9.0.100 }
     secret_store: { type: gcp, project: my-project, secret: lab-wireguard-peers, credentials_file: /run/wgm/gcp_credentials.json }
-    registry: { type: git, repo: git@github.com:example/infra.git, path: lab-vpn/vars.yml,
-                ssh_key_file: /run/wgm/git_deploy_key, known_hosts_file: /run/wgm/known_hosts }
+    registry: { type: git, repo: https://git.example.com/example/vpn-peers.git, path: peers.yml,
+                token_file: /run/wgm/git_token, token_username: x-token-auth }
     apply: { type: noop }

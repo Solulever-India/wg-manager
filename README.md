@@ -84,7 +84,9 @@ Set `WGM_TRUSTED_PROXY` to your reverse proxy's address so nginx rate-limits by 
 Least privilege:
 
 - Give the service account access to the WireGuard secret only (accessor + version adder).
-- Use a deploy key that can push only to the repository holding the peer list.
+- Push to the peer-list repository with a deploy key (`ssh_key_file`) or a repository access token over HTTPS
+  (`token_file`, `token_username`), limited to that repository. Keep the peer list in its own small repository so
+  the key cannot change anything else.
 - Run the apply key as a forced command (above).
 
 ## Development

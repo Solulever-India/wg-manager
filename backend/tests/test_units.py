@@ -124,3 +124,15 @@ def test_config_validation(tmp_path):
     raw["servers"][0]["wireguard"]["ip_pool"] = {"start": "10.8.0.9", "end": "10.8.0.2"}
     with pytest.raises(ConfigError):
         parse(raw)
+
+
+def test_git_registry_token_credentials(tmp_path):
+    tok = tmp_path / "token with space"
+    tok.write_text("s3cr3t-token\n", encoding="utf-8")
+    reg = GitYamlRegistry(repo="https://git.example.com/org/repo.git", path="vars.yml", workdir=str(tmp_path / "w"),
+                          token_file=str(tok))
+    p = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=git.example.com\n\n",
+                       env=reg.env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert "username=x-token-auth" in p.stdout and "password=s3cr3t-token" in p.stdout
+    assert "s3cr3t" not in " ".join(v for k, v in reg.env.items() if k.startswith("GIT_CONFIG"))

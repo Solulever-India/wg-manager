@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -116,6 +117,7 @@ class GitYamlRegistry(Registry):
 
     def __init__(self, repo: str, path: str, workdir: str, branch: str = "main", list_key: str = "wg_peers",
                  ssh_key_file: str | None = None, known_hosts_file: str | None = None,
+                 token_file: str | None = None, token_username: str = "x-token-auth",
                  author_name: str = "wg-manager", author_email: str = "wg-manager@localhost",
                  commit_message: str = "wg-manager: {action} peer {id} ({actor})", timeout: int = 120):
         self.repo, self.path, self.workdir, self.branch, self.key = repo, path, Path(workdir), branch, list_key
@@ -126,6 +128,11 @@ class GitYamlRegistry(Registry):
             if known_hosts_file:
                 ssh += ["-o", f"UserKnownHostsFile={known_hosts_file}", "-o", "StrictHostKeyChecking=yes"]
             self.env["GIT_SSH_COMMAND"] = " ".join(ssh)
+        if token_file:
+            helper = (f'!f() {{ test "$1" = get || exit 0; echo username={shlex.quote(token_username)}; '
+                      f'printf "password=%s\\n" "$(cat {shlex.quote(token_file)})"; }}; f')
+            self.env.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="",
+                            GIT_CONFIG_KEY_1="credential.helper", GIT_CONFIG_VALUE_1=helper)
         self.lock = threading.Lock()
 
     def _git(self, *args: str, cwd: Path | None = None) -> str:
@@ -205,6 +212,7 @@ def build(cfg: dict, server_id: str, data_dir: str) -> Registry:
             repo=cfg["repo"], path=cfg["path"], branch=cfg.get("branch", "main"), list_key=cfg.get("list_key", "wg_peers"),
             workdir=cfg.get("workdir") or str(Path(data_dir) / "git" / server_id),
             ssh_key_file=cfg.get("ssh_key_file"), known_hosts_file=cfg.get("known_hosts_file"),
+            token_file=cfg.get("token_file"), token_username=cfg.get("token_username", "x-token-auth"),
             author_name=cfg.get("author_name", "wg-manager"), author_email=cfg.get("author_email", "wg-manager@localhost"),
             commit_message=cfg.get("commit_message", "wg-manager: {action} peer {id} ({actor})"),
         )

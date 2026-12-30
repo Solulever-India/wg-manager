@@ -426,8 +426,10 @@ def create_app(cfg: Config, servers: dict[str, Server] | None = None, mailer=Non
 
     def users_view() -> list[dict]:
         rows = db.q("SELECT email, role, added_by, added_at, last_login FROM users ORDER BY email")
-        owners = [{"email": e, "role": "admin", "added_by": "config file", "added_at": None, "last_login": None,
-                   "fixed": True} for e in cfg.auth.admins]
+        logins = {r["actor"]: r["at"] for r in db.q(
+            "SELECT actor, MAX(at) AS at FROM audit WHERE action='login' AND result='ok' GROUP BY actor")}
+        owners = [{"email": e, "role": "admin", "added_by": "config file", "added_at": None,
+                   "last_login": logins.get(e), "fixed": True} for e in cfg.auth.admins]
         return owners + [{**r, "fixed": False} for r in rows if r["email"] not in cfg.auth.admins]
 
     @app.get("/api/users")

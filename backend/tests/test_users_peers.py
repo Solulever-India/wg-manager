@@ -48,6 +48,20 @@ def test_users_and_roles(env):
     assert {"user.add", "user.role", "user.remove"} <= set(actions)
 
 
+def test_owner_last_login(env):
+    c, db = env["client"], env["svc"].db
+    login(c)
+    db.run("UPDATE audit SET at=1000 WHERE action='login'")
+    db.audit("second@example.com", "-", "login", "10.0.0.1", "denied")
+
+    def seen():
+        return {u["email"]: u["last_login"] for u in c.get("/api/users").json()["users"]}
+
+    assert seen() == {ADMIN: 1000, "second@example.com": None}
+    login(c)
+    assert seen()[ADMIN] > 1000
+
+
 def test_disable_enable_edit_delete(env):
     c = env["client"]
     csrf = login(c)
